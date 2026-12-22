@@ -198,16 +198,19 @@ export default async function handler(req, res) {
       }
     }
 
-    // 6. Upsert into subscriptions table with next_billing_date
+    // 6. Upsert into subscriptions table on subscription_id without overwriting non-null fields with null
     const subPayload = {
       subscription_id: subscriptionId,
       product_id: assignedProductId,
       customer_email: customerEmail,
       plan: plan,
       status: "active",
-      next_billing_date: nextBillingDate,
       updated_at: new Date().toISOString(),
     };
+
+    if (nextBillingDate) {
+      subPayload.next_billing_date = nextBillingDate;
+    }
 
     if (userId) {
       subPayload.user_id = userId;
@@ -215,7 +218,7 @@ export default async function handler(req, res) {
 
     const { data: subData, error: subError } = await supabaseAdmin
       .from("subscriptions")
-      .upsert(subPayload);
+      .upsert(subPayload, { onConflict: "subscription_id" });
 
     if (subError) {
       console.error("Supabase Error (subscriptions upsert):", subError);
