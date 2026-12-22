@@ -40,17 +40,28 @@ export default async function handler(req, res) {
       .or(`user_id.eq.${targetUserId},customer_email.eq.${targetEmail}`)
       .maybeSingle();
 
-    let plan = existingSub?.plan ? existingSub.plan.toLowerCase() : null;
+    const rawExistingPlan = existingSub?.plan ? existingSub.plan.toLowerCase().trim() : null;
+    let plan =
+      rawExistingPlan === "pro" || rawExistingPlan === "pro_tier" || rawExistingPlan === "pro-tier"
+        ? "pro"
+        : rawExistingPlan === "creator" ||
+          rawExistingPlan === "creator_tier" ||
+          rawExistingPlan === "creator-tier" ||
+          rawExistingPlan === "standard" ||
+          rawExistingPlan === "standard_tier" ||
+          rawExistingPlan === "standard-tier"
+        ? "creator"
+        : null;
 
     // If tier parameter was explicitly provided (e.g. from checkout redirect) or no sub found yet
     if (tierParam || !existingSub) {
       if (tierParam.includes("pro")) plan = "pro";
-      else if (tierParam.includes("standard")) plan = "standard";
+      else if (tierParam.includes("creator") || tierParam.includes("standard")) plan = "creator";
       else if (!plan) plan = "pro"; // Default checkout fallback for success session
     }
 
-    const formattedPlan = plan === "pro" ? "Pro" : "Standard";
-    const creditBalance = plan === "pro" ? 500 : 150;
+    const formattedPlan = plan === "pro" ? "Pro" : "Creator";
+    const creditBalance = plan === "pro" ? 500 : 30;
 
     // 2. Link & Upsert subscription row with subscription_id, product_id, user_id, and customer_email
     const subscriptionData = {

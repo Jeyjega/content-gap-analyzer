@@ -1,16 +1,63 @@
 import { supabaseAdmin } from "@/lib/supabaseServer";
 
+const SECRET_KEY_RE = /secret|token|signature|api[_-]?key|authorization|password/i;
+
+function summarizePayloadShape(value, depth = 0) {
+  if (value === null) return "null";
+  if (Array.isArray(value)) {
+    return depth >= 3 ? `array(${value.length})` : [value.length ? summarizePayloadShape(value[0], depth + 1) : "empty"];
+  }
+  if (typeof value !== "object") return typeof value;
+  if (depth >= 3) return `object(${Object.keys(value).join(", ")})`;
+
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    out[k] = SECRET_KEY_RE.test(k) ? "[REDACTED]" : summarizePayloadShape(v, depth + 1);
+  }
+  return out;
+}
+
+function normalizeTimestamp(value) {
+  if (value === null || value === undefined || value === "") return null;
+
+  let ms;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) return null;
+    ms = Math.abs(value) < 1e12 ? value * 1000 : value;
+  } else if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+      const num = Number(trimmed);
+      if (!Number.isFinite(num)) return null;
+      ms = Math.abs(num) < 1e12 ? num * 1000 : num;
+    } else {
+      ms = Date.parse(trimmed);
+    }
+  } else {
+    return null;
+  }
+
+  if (!Number.isFinite(ms)) return null;
+  const date = new Date(ms);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
 export default async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).json({ error: "Method not allowed" });
   }
 
-  // 1. Verbose Logging
-  console.log("[Dodo Webhook Payload]:", JSON.stringify(req.body, null, 2));
-
   try {
     const payload = req.body || {};
     const data = payload.data || {};
+    const eventType = payload.type || payload.event_type || payload.event || "unknown";
+
+    // 1. Log Event Type & Secret-Redacted Payload Shape
+    console.log(
+      `[Dodo Webhook] Event: "${eventType}" Shape:`,
+      JSON.stringify(summarizePayloadShape(payload), null, 2)
+    );
 
     // 2. Extract Customer Email
     const rawEmail =
@@ -71,14 +118,56 @@ export default async function handler(req, res) {
       payload.id ||
       `sub_${Date.now()}`;
 
-    // 4. Extract Next Billing Date
-    const nextBillingDate =
-      data.next_billing_date ||
-      data.expires_at ||
-      null;
+    // 4. Extract & Normalize Next Billing Date across candidate paths and formats
+    const dataSub = data.subscription && typeof data.subscription === "object" ? data.subscription : {};
+    const payloadSub = payload.subscription && typeof payload.subscription === "object" ? payload.subscription : {};
+
+    const billingDateCandidates = [
+      ["data.next_billing_date", data.next_billing_date],
+      ["data.current_period_end", data.current_period_end],
+      ["data.expires_at", data.expires_at],
+      ["data.billing_period_end", data.billing_period_end],
+      ["data.renews_at", data.renews_at],
+      ["data.next_billing_at", data.next_billing_at],
+      ["data.subscription.next_billing_date", dataSub.next_billing_date],
+      ["data.subscription.current_period_end", dataSub.current_period_end],
+      ["data.subscription.expires_at", dataSub.expires_at],
+      ["data.subscription.billing_period_end", dataSub.billing_period_end],
+      ["data.subscription.renews_at", dataSub.renews_at],
+      ["data.subscription.next_billing_at", dataSub.next_billing_at],
+      ["subscription.next_billing_date", payloadSub.next_billing_date],
+      ["subscription.current_period_end", payloadSub.current_period_end],
+      ["subscription.expires_at", payloadSub.expires_at],
+      ["subscription.billing_period_end", payloadSub.billing_period_end],
+      ["subscription.renews_at", payloadSub.renews_at],
+      ["subscription.next_billing_at", payloadSub.next_billing_at],
+      ["payload.next_billing_date", payload.next_billing_date],
+      ["payload.current_period_end", payload.current_period_end],
+      ["payload.expires_at", payload.expires_at],
+      ["payload.billing_period_end", payload.billing_period_end],
+      ["payload.renews_at", payload.renews_at],
+      ["payload.next_billing_at", payload.next_billing_at],
+    ];
+
+    let nextBillingDate = null;
+    let nextBillingDateSource = null;
+    for (const [source, rawValue] of billingDateCandidates) {
+      const normalized = normalizeTimestamp(rawValue);
+      if (normalized) {
+        nextBillingDate = normalized;
+        nextBillingDateSource = source;
+        break;
+      }
+    }
+
+    if (!nextBillingDate) {
+      console.warn(
+        `[Dodo Webhook] next_billing_date missing or invalid for event "${eventType}". payload keys: ${JSON.stringify(Object.keys(payload))}, data keys: ${JSON.stringify(Object.keys(data))}, data.subscription keys: ${JSON.stringify(Object.keys(dataSub))}, subscription keys: ${JSON.stringify(Object.keys(payloadSub))}`
+      );
+    }
 
     console.log(
-      `[Dodo Webhook] Processing email: "${customerEmail}", plan: "${plan}", subId: "${subscriptionId}", productId: "${assignedProductId}", nextBillingDate: "${nextBillingDate}"`
+      `[Dodo Webhook] Processing event: "${eventType}", email: "${customerEmail}", plan: "${plan}", subId: "${subscriptionId}", productId: "${assignedProductId}", nextBillingDate: "${nextBillingDate}" (source: ${nextBillingDateSource || "none"})`
     );
 
     if (!customerEmail) {

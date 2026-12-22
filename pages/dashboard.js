@@ -233,7 +233,18 @@ export default function Dashboard() {
         .in("status", ["active", "trialing"])
         .maybeSingle();
 
-      const plan = sub?.plan?.toLowerCase() || "free";
+      const rawPlan = sub?.plan?.toLowerCase().trim() || "free";
+      const plan =
+        rawPlan === "pro" || rawPlan === "pro_tier" || rawPlan === "pro-tier"
+          ? "pro"
+          : rawPlan === "creator" ||
+            rawPlan === "creator_tier" ||
+            rawPlan === "creator-tier" ||
+            rawPlan === "standard" ||
+            rawPlan === "standard_tier" ||
+            rawPlan === "standard-tier"
+          ? "creator"
+          : "free";
       setUserPlan(plan);
 
       // 2. Get Usage & Credits
@@ -243,7 +254,7 @@ export default function Dashboard() {
         .eq("user_id", user.id)
         .maybeSingle();
 
-      const planCredits = plan === "pro" ? 500 : plan === "standard" ? 150 : 3;
+      const planCredits = plan === "pro" ? 500 : plan === "creator" ? 30 : 3;
       let creditsUsed = parseFloat(usageData?.analyses_used) || 0;
       const resetAt = usageData?.reset_at ? new Date(usageData.reset_at) : new Date(0);
 
@@ -772,7 +783,7 @@ export default function Dashboard() {
           bullets: [
             `This analysis requires ${cost} credits. You have ${credits.remaining.toFixed(1)} credits remaining.`,
             `Your credits reset on ${resetDate}.`,
-            userPlan === "standard" ? "Upgrade to Pro for 150 credits/month." : "Upgrade to Standard for 30 credits/month."
+            userPlan === "creator" ? "Upgrade to Pro for 150 credits/month." : "Upgrade to Creator for 30 credits/month."
           ],
           primaryActionText: "Upgrade Plan"
         });
@@ -1096,8 +1107,8 @@ export default function Dashboard() {
                 <div className="flex items-center gap-2 font-mono text-[9px] tracking-wider select-none">
                   {userPlan === "pro" ? (
                     <span className="text-amber-400 font-bold uppercase">Pro Member</span>
-                  ) : userPlan === "standard" ? (
-                    <span className="text-blue-400 font-bold uppercase">Standard Member</span>
+                  ) : userPlan === "creator" ? (
+                    <span className="text-blue-400 font-bold uppercase">Creator Member</span>
                   ) : (
                     <span className="text-slate-500 font-bold uppercase">Free Member</span>
                   )}
@@ -1128,7 +1139,7 @@ export default function Dashboard() {
                 </div>
 
                 <div className={`w-full sm:w-48 h-1.5 bg-[#080809] border relative overflow-hidden transition-all ${
-                  userPlan === "standard" ? "border-blue-500/50 shadow-[0_0_8px_rgba(59,130,246,0.2)]" : "border-white/10"
+                  userPlan === "creator" ? "border-blue-500/50 shadow-[0_0_8px_rgba(59,130,246,0.2)]" : "border-white/10"
                 }`}>
                   <div
                     className={`absolute top-0 left-0 h-full transition-all duration-500 ${
@@ -1425,7 +1436,7 @@ export default function Dashboard() {
                       </div>
                     )}
 
-                    {((userPlan === "free" && usage.analyses >= 3) || (userPlan === "standard" && usage.analyses >= 20)) && (
+                    {((userPlan === "free" && usage.analyses >= 3) || (userPlan === "creator" && usage.analyses >= 20)) && (
                       <div className="mt-3 text-center lg:text-right">
                          <span className="font-mono text-[10px] text-amber-500 tracking-widest uppercase">
                           LIMIT REACHED. <Link href="/pricing" className="underline hover:text-[#10B981] transition-colors ml-1">UPGRADE</Link>
