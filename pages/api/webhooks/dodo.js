@@ -40,24 +40,23 @@ export default async function handler(req, res) {
       ""
     ).toLowerCase().trim();
 
-    let plan = "Standard";
+    let plan = "Creator";
     let tier = "standard";
 
-    if (
-      rawPlan.includes("pro") ||
-      productId === "pdt_0NW7p1uWSg1OrN1USkgxw"
-    ) {
+    if (productId === "pdt_0NW7p1uWSg1OrN1USkgxw") {
+      plan = "Pro";
+      tier = "pro";
+    } else if (productId === "pdt_0NW7piAJRxvae3C8U4Phr") {
+      plan = "Creator";
+      tier = "standard";
+    } else if (rawPlan.includes("pro")) {
       plan = "Pro";
       tier = "pro";
     } else if (
       rawPlan.includes("creator") ||
-      rawPlan.includes("standard") ||
-      productId === "pdt_0NW7piAJRxvae3C8U4Phr"
+      rawPlan.includes("standard")
     ) {
-      plan = "Standard";
-      tier = "standard";
-    } else {
-      plan = "Standard";
+      plan = "Creator";
       tier = "standard";
     }
 
@@ -76,10 +75,7 @@ export default async function handler(req, res) {
     const nextBillingDate =
       data.next_billing_date ||
       data.expires_at ||
-      data.next_billing_at ||
-      payload.next_billing_date ||
-      payload.expires_at ||
-      new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+      null;
 
     console.log(
       `[Dodo Webhook] Processing email: "${customerEmail}", plan: "${plan}", subId: "${subscriptionId}", productId: "${assignedProductId}", nextBillingDate: "${nextBillingDate}"`
@@ -141,7 +137,9 @@ export default async function handler(req, res) {
 
     // 7. Reset / Upsert freemium_usage credits if userId is available
     if (userId) {
-      const expiry = new Date(nextBillingDate);
+      const expiry = nextBillingDate
+        ? new Date(nextBillingDate)
+        : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
       const { data: usageData, error: usageError } = await supabaseAdmin
         .from("freemium_usage")
