@@ -13,7 +13,7 @@ export default function RootLayout({
 }) {
     return (
         <html lang="en">
-            <body className="bg-slate-50 text-slate-900 antialiased">
+            <body className="bg-[#080809] text-white antialiased">
                 <AuthProvider>{children}</AuthProvider>
             </body>
         </html>

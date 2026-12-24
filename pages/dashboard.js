@@ -152,7 +152,9 @@ export default function Dashboard() {
 
   const [usage, setUsage] = useState({ analyses: 0, youtube: 0 });
   const [userPlan, setUserPlan] = useState("free");
-  const [credits, setCredits] = useState({ used: 0, total: 30, remaining: 30, resetAt: null });
+  const [credits, setCredits] = useState({ used: 0, total: 0, remaining: 0, resetAt: null });
+  const [isLoadingCredits, setIsLoadingCredits] = useState(true);
+  const loadedUserKeyRef = useRef(null);
   const [estimatedCost, setEstimatedCost] = useState(null);
   const [baseAnalysisCost, setBaseAnalysisCost] = useState(0);
   const [proToneValue, setProToneValue] = useState(50);
@@ -205,71 +207,107 @@ export default function Dashboard() {
 
   // Fetch usage and plan with instant post-checkout sync
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      loadedUserKeyRef.current = null;
+      setUserPlan("free");
+      setUsage({ analyses: 0, youtube: 0 });
+      setCredits({ used: 0, total: 0, remaining: 0, resetAt: null });
+      setIsLoadingCredits(true);
+      return;
+    }
+
+    let active = true;
+    const userKey = `${user.id || ""}:${user.email || ""}`;
+    const isUserChanged = loadedUserKeyRef.current !== userKey;
+
+    if (isUserChanged) {
+      setUserPlan("free");
+      setUsage({ analyses: 0, youtube: 0 });
+      setCredits({ used: 0, total: 0, remaining: 0, resetAt: null });
+      setIsLoadingCredits(true);
+    }
+
     const isSuccessSession = router.query?.session === 'success';
 
     async function fetchEntitlements() {
-      if (isSuccessSession) {
-        try {
-          await fetch('/api/auth/sync-subscription', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              user_id: user.id,
-              email: user.email,
-              tier: router.query?.tier || 'pro'
-            })
-          });
-        } catch (err) {
-          console.error("Instant subscription sync error:", err);
+      try {
+        if (isSuccessSession) {
+          try {
+            await fetch('/api/auth/sync-subscription', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                user_id: user.id,
+                email: user.email,
+                tier: router.query?.tier || 'pro'
+              })
+            });
+          } catch (err) {
+            console.error("Instant subscription sync error:", err);
+          }
+        }
+
+        // 1. Get Plan directly from subscriptions table
+        const { data: sub } = await supabase
+          .from("subscriptions")
+          .select("plan, status")
+          .eq("user_id", user.id)
+          .in("status", ["active", "trialing"])
+          .maybeSingle();
+
+        if (!active) return;
+
+        const rawPlan = sub?.plan?.toLowerCase().trim() || "free";
+        const plan =
+          rawPlan === "pro" || rawPlan === "pro_tier" || rawPlan === "pro-tier"
+            ? "pro"
+            : rawPlan === "creator" ||
+              rawPlan === "creator_tier" ||
+              rawPlan === "creator-tier" ||
+              rawPlan === "standard" ||
+              rawPlan === "standard_tier" ||
+              rawPlan === "standard-tier"
+            ? "creator"
+            : "free";
+
+        // 2. Get Usage & Credits
+        const { data: usageData } = await supabase
+          .from("freemium_usage")
+          .select("analyses_used, reset_at")
+          .eq("user_id", user.id)
+          .maybeSingle();
+
+        if (!active) return;
+
+        const planCredits = plan === "pro" ? 500 : plan === "creator" ? 30 : 3;
+        let creditsUsed = parseFloat(usageData?.analyses_used) || 0;
+        const resetAt = usageData?.reset_at ? new Date(usageData.reset_at) : new Date(0);
+
+        if (new Date() >= resetAt) creditsUsed = 0;
+
+        setUserPlan(plan);
+        setUsage({ analyses: Math.floor(creditsUsed), youtube: 0 });
+        setCredits({
+          used: creditsUsed,
+          total: planCredits,
+          remaining: Math.max(0, planCredits - creditsUsed),
+          resetAt: usageData?.reset_at || null,
+        });
+        loadedUserKeyRef.current = userKey;
+      } catch (err) {
+        console.error("Failed to fetch entitlements:", err);
+      } finally {
+        if (active) {
+          setIsLoadingCredits(false);
         }
       }
-
-      // 1. Get Plan directly from subscriptions table
-      const { data: sub } = await supabase
-        .from("subscriptions")
-        .select("plan, status")
-        .eq("user_id", user.id)
-        .in("status", ["active", "trialing"])
-        .maybeSingle();
-
-      const rawPlan = sub?.plan?.toLowerCase().trim() || "free";
-      const plan =
-        rawPlan === "pro" || rawPlan === "pro_tier" || rawPlan === "pro-tier"
-          ? "pro"
-          : rawPlan === "creator" ||
-            rawPlan === "creator_tier" ||
-            rawPlan === "creator-tier" ||
-            rawPlan === "standard" ||
-            rawPlan === "standard_tier" ||
-            rawPlan === "standard-tier"
-          ? "creator"
-          : "free";
-      setUserPlan(plan);
-
-      // 2. Get Usage & Credits
-      const { data: usageData } = await supabase
-        .from("freemium_usage")
-        .select("analyses_used, reset_at")
-        .eq("user_id", user.id)
-        .maybeSingle();
-
-      const planCredits = plan === "pro" ? 500 : plan === "creator" ? 30 : 3;
-      let creditsUsed = parseFloat(usageData?.analyses_used) || 0;
-      const resetAt = usageData?.reset_at ? new Date(usageData.reset_at) : new Date(0);
-
-      if (new Date() >= resetAt) creditsUsed = 0;
-
-      setUsage({ analyses: Math.floor(creditsUsed), youtube: 0 });
-      setCredits({
-        used: creditsUsed,
-        total: planCredits,
-        remaining: Math.max(0, planCredits - creditsUsed),
-        resetAt: usageData?.reset_at || null,
-      });
     }
 
     fetchEntitlements();
+
+    return () => {
+      active = false;
+    };
   }, [user, router.query, analysisResult, generatedScript]); // Refresh when analysis completes
 
   // Dynamic credit estimate
@@ -774,7 +812,7 @@ export default function Dashboard() {
     }
 
     // Credit limit pre-check (optimistic UI)
-    if (userPlan !== "pro") {
+    if (!isLoadingCredits && userPlan !== "pro") {
       const cost = mode === "text" ? calcCreditCost(countWords(userText), "text") : 1;
       if (credits.used + cost > credits.total) {
         const resetDate = credits.resetAt ? new Date(credits.resetAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "next cycle";
@@ -1098,66 +1136,82 @@ export default function Dashboard() {
             <div className="bg-[#111827]/80 border border-white/10 p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <span className="font-mono text-[10px] uppercase tracking-widest text-slate-500">CREDIT BALANCE</span>
-                <span className={`font-mono text-xs font-bold ${credits.remaining <= 0 ? "text-red-400" : credits.remaining / credits.total < 0.2 ? "text-amber-400" : "text-[#10B981]"}`}>
-                  {credits.used.toFixed(1)} of {credits.total} credits used this month
-                </span>
+                {isLoadingCredits ? (
+                  <span className="font-mono text-xs text-slate-400 animate-pulse">
+                    Loading credits...
+                  </span>
+                ) : (
+                  <span className={`font-mono text-xs font-bold ${credits.remaining <= 0 ? "text-red-400" : credits.total > 0 && credits.remaining / credits.total < 0.2 ? "text-amber-400" : "text-[#10B981]"}`}>
+                    {credits.used.toFixed(1)} of {credits.total} credits used this month
+                  </span>
+                )}
               </div>
               <div className="flex flex-col items-end gap-1.5 w-full sm:w-auto">
                 {/* Tier Badge & Upgrade Hook */}
                 <div className="flex items-center gap-2 font-mono text-[9px] tracking-wider select-none">
-                  {userPlan === "pro" ? (
-                    <span className="text-amber-400 font-bold uppercase">Pro Member</span>
-                  ) : userPlan === "creator" ? (
-                    <span className="text-blue-400 font-bold uppercase">Creator Member</span>
+                  {isLoadingCredits ? (
+                    <span className="inline-block h-2.5 w-24 bg-white/10 animate-pulse" aria-label="Loading plan" />
                   ) : (
-                    <span className="text-slate-500 font-bold uppercase">Free Member</span>
-                  )}
-                  
-                  {/* Upgrade / Reinforcement Hook */}
-                  {userPlan === "pro" ? (
-                    <span className="text-[#10B981] font-bold uppercase opacity-80 animate-pulse">Pro Status Active</span>
-                  ) : (
-                    <button
-                      onClick={() => {
-                        setUpgradeModalConfig({
-                          headline: "Upgrade to Pro",
-                          bullets: [
-                            "Unlock 150 credits per month.",
-                            "Get priority processing and advanced script styles.",
-                            "Full access to intelligence engine features."
-                          ],
-                          primaryActionText: "Upgrade Plan"
-                        });
-                        setUpgradeModalOpen(true);
-                      }}
-                      className="text-amber-500 hover:text-amber-400 underline cursor-pointer transition-colors"
-                      title="Upgrade to Pro for more credits & advanced features"
-                    >
-                      (Upgrade to Pro)
-                    </button>
+                    <>
+                      {userPlan === "pro" ? (
+                        <span className="text-amber-400 font-bold uppercase">Pro Member</span>
+                      ) : userPlan === "creator" ? (
+                        <span className="text-blue-400 font-bold uppercase">Creator Member</span>
+                      ) : (
+                        <span className="text-slate-500 font-bold uppercase">Free Member</span>
+                      )}
+                      
+                      {/* Upgrade / Reinforcement Hook */}
+                      {userPlan === "pro" ? (
+                        <span className="text-[#10B981] font-bold uppercase opacity-80 animate-pulse">Pro Status Active</span>
+                      ) : (
+                        <button
+                          onClick={() => {
+                            setUpgradeModalConfig({
+                              headline: "Upgrade to Pro",
+                              bullets: [
+                                "Unlock 150 credits per month.",
+                                "Get priority processing and advanced script styles.",
+                                "Full access to intelligence engine features."
+                              ],
+                              primaryActionText: "Upgrade Plan"
+                            });
+                            setUpgradeModalOpen(true);
+                          }}
+                          className="text-amber-500 hover:text-amber-400 underline cursor-pointer transition-colors"
+                          title="Upgrade to Pro for more credits & advanced features"
+                        >
+                          (Upgrade to Pro)
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
 
                 <div className={`w-full sm:w-48 h-1.5 bg-[#080809] border relative overflow-hidden transition-all ${
-                  userPlan === "creator" ? "border-blue-500/50 shadow-[0_0_8px_rgba(59,130,246,0.2)]" : "border-white/10"
+                  !isLoadingCredits && userPlan === "creator" ? "border-blue-500/50 shadow-[0_0_8px_rgba(59,130,246,0.2)]" : "border-white/10"
                 }`}>
-                  <div
-                    className={`absolute top-0 left-0 h-full transition-all duration-500 ${
-                      userPlan === "pro"
-                        ? "bg-gradient-to-r from-yellow-500 via-amber-400 to-yellow-600 shadow-[0_0_8px_rgba(245,158,11,0.5)]"
-                        : credits.remaining <= 0
-                        ? "bg-red-500"
-                        : credits.remaining / credits.total < 0.2
-                        ? "bg-amber-500"
-                        : "bg-[#10B981]"
-                    }`}
-                    style={{ width: `${Math.min(100, (credits.used / credits.total) * 100)}%` }}
-                  />
+                  {isLoadingCredits ? (
+                    <div className="absolute top-0 left-0 h-full w-1/3 bg-white/15 animate-pulse" />
+                  ) : (
+                    <div
+                      className={`absolute top-0 left-0 h-full transition-all duration-500 ${
+                        userPlan === "pro"
+                          ? "bg-gradient-to-r from-yellow-500 via-amber-400 to-yellow-600 shadow-[0_0_8px_rgba(245,158,11,0.5)]"
+                          : credits.remaining <= 0
+                          ? "bg-red-500"
+                          : credits.total > 0 && credits.remaining / credits.total < 0.2
+                          ? "bg-amber-500"
+                          : "bg-[#10B981]"
+                      }`}
+                      style={{ width: `${credits.total > 0 ? Math.min(100, (credits.used / credits.total) * 100) : 0}%` }}
+                    />
+                  )}
                 </div>
               </div>
             </div>
-            {userPlan === "pro" && <ProStats user={user} />}
-            {credits.remaining <= 0 && (
+            {!isLoadingCredits && userPlan === "pro" && <ProStats user={user} />}
+            {!isLoadingCredits && credits.remaining <= 0 && (
               <div className="mt-1 font-mono text-[10px] text-red-400 text-right">
                 {userPlan === "pro"
                   ? "You've used all your credits for this month. Contact us if you need a custom plan."

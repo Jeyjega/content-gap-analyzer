@@ -77,7 +77,7 @@ export default function EmailAuthForm() {
                 // --- FORGOT PASSWORD FORM ---
                 <form onSubmit={handleAuth} className="space-y-4">
                     <div>
-                        <label htmlFor="email" className="block text-sm font-medium text-slate-300 mb-1.5">
+                        <label htmlFor="email" className="block font-mono text-[11px] uppercase tracking-widest text-slate-300 mb-2">
                             Email address
                         </label>
                         <input
@@ -88,7 +88,7 @@ export default function EmailAuthForm() {
                             onChange={(e) => setEmail(e.target.value)}
                             required
                             autoComplete="email"
-                            className="w-full px-4 py-3 rounded-none bg-[#080809] border border-white/10 text-white font-mono text-sm placeholder-slate-500 focus:outline-none focus:border-[#10B981] focus:ring-0 transition-all shadow-inner"
+                            className="w-full px-4 py-3 rounded-none bg-[#080809] border border-white/10 text-white font-mono text-sm placeholder-slate-600 focus:outline-none focus:border-[#10B981] focus:ring-0 transition-all shadow-inner"
                             placeholder="name@company.com"
                         />
                     </div>
@@ -98,14 +98,14 @@ export default function EmailAuthForm() {
                         </div>
                     )}
                     {message && (
-                        <div className="p-3 bg-green-500/10 border border-green-500/50 rounded-none text-xs font-mono text-green-400 uppercase tracking-widest">
+                        <div className="p-3 bg-[#10B981]/10 border border-[#10B981]/50 rounded-none text-xs font-mono text-[#10B981] uppercase tracking-widest">
                             {message}
                         </div>
                     )}
                     <button
                         type="submit"
                         disabled={isLoading}
-                        className="w-full bg-[#10B981] text-[#080809] hover:bg-[#059669] font-mono text-xs uppercase tracking-widest py-3 px-6 rounded-none transition-all duration-200 shadow-none border border-[#10B981] disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center"
+                        className="w-full bg-[#10B981] text-[#080809] hover:bg-[#059669] font-mono text-xs font-bold uppercase tracking-widest py-3 px-6 rounded-none transition-all duration-200 shadow-none border border-[#10B981] disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center"
                     >
                         {isLoading ? (
                             <div className="w-5 h-5 border-2 border-[#080809]/30 border-t-[#080809] rounded-none animate-spin" />
@@ -121,7 +121,7 @@ export default function EmailAuthForm() {
                                 setError(null);
                                 setMessage(null);
                             }}
-                            className="text-sm text-slate-400 hover:text-white transition-colors"
+                            className="font-mono text-[11px] uppercase tracking-widest text-slate-400 hover:text-[#10B981] transition-colors"
                         >
                             Back to Sign In
                         </button>
@@ -131,7 +131,7 @@ export default function EmailAuthForm() {
                 // --- LOGIN / SIGNUP FORM ---
                 <form onSubmit={handleAuth} className="space-y-4">
                     <div>
-                        <label htmlFor="email" className="block text-sm font-medium text-slate-300 mb-1.5">
+                        <label htmlFor="email" className="block font-mono text-[11px] uppercase tracking-widest text-slate-300 mb-2">
                             Email address
                         </label>
                         <input
@@ -142,13 +142,13 @@ export default function EmailAuthForm() {
                             onChange={(e) => setEmail(e.target.value)}
                             required
                             autoComplete="email"
-                            className="w-full px-4 py-3 rounded-none bg-[#080809] border border-white/10 text-white font-mono text-sm placeholder-slate-500 focus:outline-none focus:border-[#10B981] focus:ring-0 transition-all shadow-inner"
+                            className="w-full px-4 py-3 rounded-none bg-[#080809] border border-white/10 text-white font-mono text-sm placeholder-slate-600 focus:outline-none focus:border-[#10B981] focus:ring-0 transition-all shadow-inner"
                             placeholder="name@company.com"
                         />
                     </div>
                     <div>
-                        <div className="flex items-center justify-between mb-1.5">
-                            <label htmlFor="password" className="block text-sm font-medium text-slate-300">
+                        <div className="flex items-center justify-between mb-2">
+                            <label htmlFor="password" className="block font-mono text-[11px] uppercase tracking-widest text-slate-300">
                                 Password
                             </label>
                             {!isSignUp && (
@@ -159,7 +159,7 @@ export default function EmailAuthForm() {
                                         setError(null);
                                         setMessage(null);
                                     }}
-                                    className="text-xs text-indigo-400 hover:text-indigo-300 transition-colors"
+                                    className="font-mono text-[10px] uppercase tracking-widest text-[#10B981] hover:text-[#059669] transition-colors"
                                 >
                                     Forgot password?
                                 </button>
@@ -174,7 +174,7 @@ export default function EmailAuthForm() {
                             required
                             minLength={6}
                             autoComplete={isSignUp ? "new-password" : "current-password"}
-                            className="w-full px-4 py-3 rounded-none bg-[#080809] border border-white/10 text-white font-mono text-sm placeholder-slate-500 focus:outline-none focus:border-[#10B981] focus:ring-0 transition-all shadow-inner"
+                            className="w-full px-4 py-3 rounded-none bg-[#080809] border border-white/10 text-white font-mono text-sm placeholder-slate-600 focus:outline-none focus:border-[#10B981] focus:ring-0 transition-all shadow-inner"
                             placeholder="••••••••"
                         />
                     </div>
@@ -186,7 +186,7 @@ export default function EmailAuthForm() {
                     )}
 
                     {message && (
-                        <div className="p-3 bg-green-500/10 border border-green-500/50 rounded-none text-xs font-mono text-green-400 uppercase tracking-widest">
+                        <div className="p-3 bg-[#10B981]/10 border border-[#10B981]/50 rounded-none text-xs font-mono text-[#10B981] uppercase tracking-widest">
                             {message}
                         </div>
                     )}
@@ -194,7 +194,7 @@ export default function EmailAuthForm() {
                     <button
                         type="submit"
                         disabled={isLoading}
-                        className="w-full bg-[#10B981] text-[#080809] hover:bg-[#059669] font-mono text-xs uppercase tracking-widest py-3 px-6 rounded-none transition-all duration-200 shadow-none border border-[#10B981] disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center"
+                        className="w-full bg-[#10B981] text-[#080809] hover:bg-[#059669] font-mono text-xs font-bold uppercase tracking-widest py-3 px-6 rounded-none transition-all duration-200 shadow-none border border-[#10B981] disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center"
                     >
                         {isLoading ? (
                             <div className="w-5 h-5 border-2 border-[#080809]/30 border-t-[#080809] rounded-none animate-spin" />
@@ -210,7 +210,7 @@ export default function EmailAuthForm() {
                                 setError(null);
                                 setMessage(null);
                             }}
-                            className="text-sm text-slate-400 hover:text-white transition-colors"
+                            className="font-mono text-[11px] uppercase tracking-widest text-slate-400 hover:text-[#10B981] transition-colors"
                         >
                             {isSignUp ? 'Already have an account? Sign in' : "Don't have an account? Sign up"}
                         </button>

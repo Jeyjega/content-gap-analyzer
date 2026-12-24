@@ -168,13 +168,25 @@ html {
 
 /* Base Styles */
 body {
-  background-color: #030014;
-  color: #0f172a;
+  background-color: #080809;
+  color: #ffffff;
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
   max-width: 100vw;
+}
+
+/* Keep browser-autofilled inputs matching the dark theme */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active {
+  -webkit-text-fill-color: #ffffff;
+  -webkit-box-shadow: 0 0 0 1000px #080809 inset;
+  box-shadow: 0 0 0 1000px #080809 inset;
+  caret-color: #ffffff;
+  transition: background-color 5000s ease-in-out 0s;
 }
 
 button {
