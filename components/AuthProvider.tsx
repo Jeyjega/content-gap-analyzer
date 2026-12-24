@@ -59,11 +59,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     useEffect(() => {
         if (!loading && isRecoveryMode && session) {
             // Allow access only to reset-password page or public assets/api
-            const isAllowedPath = pathname === '/auth/reset-password' || pathname?.startsWith('/api');
+            const isAllowedPath =
+                pathname === '/reset-password' ||
+                pathname === '/auth/reset-password' ||
+                pathname?.startsWith('/api');
 
             if (!isAllowedPath) {
                 console.log('Recovery mode active: redirecting to reset-password');
-                router.replace('/auth/reset-password');
+                router.replace('/reset-password');
             }
         }
     }, [loading, isRecoveryMode, session, pathname, router]);

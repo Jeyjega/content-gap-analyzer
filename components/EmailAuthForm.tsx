@@ -23,7 +23,7 @@ export default function EmailAuthForm() {
         try {
             if (isForgotPassword) {
                 const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-                    redirectTo: `${window.location.origin}/auth/callback`,
+                    redirectTo: `${window.location.origin}/reset-password`,
                 });
                 if (error) throw error;
                 setMessage('Check your email for the password reset link.');
