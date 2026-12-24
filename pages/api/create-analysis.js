@@ -1,7 +1,7 @@
 // pages/api/create-analysis.js
 
 import { createClient } from "@supabase/supabase-js";
-import { incrementUsage, checkEntitlement, calculateCreditCost } from "../../lib/entitlements";
+import { incrementUsage, checkEntitlement, calculateCreditCost, MAX_INPUT_WORDS, MAX_INPUT_CHARS, MIN_SCRIPT_CREDITS } from "../../lib/entitlements";
 
 function pickNiceTitle({ providedTitle, videoId, metadata, transcript }) {
   if (providedTitle && String(providedTitle).trim()) return String(providedTitle).trim();
@@ -102,7 +102,12 @@ export default async function handler(req, res) {
     const countWords = (text) =>
       !text || text.trim() === "" ? 0 : text.trim().split(/\s+/).filter(Boolean).length;
     const wordCount = countWords(transcript);
-    const calculatedCost = Math.max(calculateCreditCost(wordCount, finalType), 0.5);
+    if (wordCount > MAX_INPUT_WORDS || transcript.length > MAX_INPUT_CHARS) {
+      return res.status(400).json({
+        error: `Input exceeds maximum limit (${MAX_INPUT_WORDS} words / ${MAX_INPUT_CHARS} characters).`,
+      });
+    }
+    const calculatedCost = Math.max(calculateCreditCost(wordCount, finalType), MIN_SCRIPT_CREDITS);
     const baseAnalysisCost = Math.round(calculatedCost * 100) / 100;
     console.log(`[create-analysis] WordCount: ${wordCount}, InputType: ${finalType}, Calculated Cost: ${baseAnalysisCost}`);
 

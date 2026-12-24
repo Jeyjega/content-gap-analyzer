@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import Anthropic from "@anthropic-ai/sdk";
+import { MAX_INPUT_WORDS, MAX_INPUT_CHARS } from "../../lib/entitlements";
 
 export const config = {
   maxDuration: 60,
@@ -34,6 +35,17 @@ export default async function handler(req, res) {
       return res.status(200).json({});
     }
 
+    if (typeof originalScript !== "string") {
+      return res.status(400).json({ error: "originalScript must be a string" });
+    }
+
+    const wordCount = originalScript.trim().split(/\s+/).filter(Boolean).length;
+    if (wordCount > MAX_INPUT_WORDS || originalScript.length > MAX_INPUT_CHARS) {
+      return res.status(400).json({
+        error: `Input exceeds maximum limit (${MAX_INPUT_WORDS} words / ${MAX_INPUT_CHARS} characters).`,
+      });
+    }
+
     const gapsListText = criticalGaps
       .map((g, i) => `[${i + 1}] ID: ${g.id || ""}\nTitle: ${g.title}\nDescription: ${g.description}\nCategory: ${g.category}`)
       .join("\n\n");
@@ -53,6 +65,12 @@ CRITICAL: You must be extremely concise to save tokens. Provide a direct, short 
       system: [{ type: "text", text: systemPrompt }],
       messages: [{ role: "user", content: userMessage }]
     });
+
+    if (response.usage) {
+      console.log(
+        `[autofill-gaps] Claude usage (user=${user.id}, model=claude-haiku-4-5-20251001): input=${response.usage.input_tokens}, output=${response.usage.output_tokens}, cache_creation=${response.usage.cache_creation_input_tokens || 0}, cache_read=${response.usage.cache_read_input_tokens || 0}`
+      );
+    }
 
     let responseText = response.content[0].text.trim();
     

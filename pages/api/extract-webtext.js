@@ -1,4 +1,5 @@
 // pages/api/extract-webtext.js
+import { createClient } from "@supabase/supabase-js";
 
 export const config = {
     maxDuration: 60,
@@ -14,6 +15,23 @@ export default async function handler(req, res) {
     }
     if (req.method !== "POST") {
         return res.status(405).json({ error: "Method not allowed" });
+    }
+
+    /* AUTH */
+    const authHeader = req.headers.authorization;
+    if (!authHeader) {
+        return res.status(401).json({ error: "Missing Authorization" });
+    }
+
+    const supabase = createClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+        { global: { headers: { Authorization: authHeader } } }
+    );
+
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) {
+        return res.status(401).json({ error: "Unauthorized" });
     }
 
     const { url } = req.body || {};

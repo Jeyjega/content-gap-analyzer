@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import Anthropic from "@anthropic-ai/sdk";
-import { checkEntitlement, incrementUsage, calculateCreditCost } from "../../lib/entitlements";
+import { checkEntitlement, incrementUsage, calculateCreditCost, MAX_INPUT_WORDS, MAX_INPUT_CHARS, MIN_SCRIPT_CREDITS } from "../../lib/entitlements";
 
 export const config = {
   maxDuration: 300,
@@ -377,28 +377,34 @@ export default async function handler(req, res) {
     const gaps = req.body.gaps || analysis.gaps || [];
     const wordCount = transcript.split(/\s+/).filter(Boolean).length;
 
+    if (wordCount > MAX_INPUT_WORDS || transcript.length > MAX_INPUT_CHARS) {
+      return res.status(400).json({
+        error: `Input exceeds maximum limit (${MAX_INPUT_WORDS} words / ${MAX_INPUT_CHARS} characters).`,
+      });
+    }
+
     // Map stored metadata.type → formula input type
     const rawInputType = (analysis.metadata?.type || "text").toLowerCase();
     const inputType = rawInputType === "youtube" ? "youtube"
                     : rawInputType === "blog"    ? "blog"
                     : "text";
 
-    // Anchor the Cost: Determine the original base analysis cost
+    // Anchor the Cost: Determine the original base analysis cost (min MIN_SCRIPT_CREDITS)
     let baseAnalysisCost = analysis.metadata?.base_analysis_cost;
     if (!baseAnalysisCost) {
-      // Calculate dynamic base cost based on word count and input type if not already stored
-      const calculatedCost = Math.max(calculateCreditCost(wordCount, inputType), 0.5);
+      const calculatedCost = Math.max(calculateCreditCost(wordCount, inputType), MIN_SCRIPT_CREDITS);
       baseAnalysisCost = Math.round(calculatedCost * 100) / 100;
     } else {
-      baseAnalysisCost = Math.round(Number(baseAnalysisCost) * 100) / 100;
+      baseAnalysisCost = Math.max(Math.round(Number(baseAnalysisCost) * 100) / 100, MIN_SCRIPT_CREDITS);
     }
 
-    // Enforce 50% rule for refinements
-    const refinementCost = Math.round((baseAnalysisCost * 0.5) * 100) / 100;
-    const creditCost = isRegenerate ? refinementCost : baseAnalysisCost;
+    // 50% refinement discount ONLY for same-platform regeneration (hard floor MIN_SCRIPT_CREDITS).
+    // Cross-platform switches charge full baseAnalysisCost.
+    const refinementCost = Math.max(Math.round((baseAnalysisCost * 0.5) * 100) / 100, MIN_SCRIPT_CREDITS);
+    const creditCost = isSamePlatformRegen ? refinementCost : baseAnalysisCost;
 
     console.log("Base Analysis Cost:", baseAnalysisCost, "Refinement Cost:", refinementCost);
-    console.log(`[generate-script] creditCost=${creditCost} (isRegenerate=${isRegenerate})`);
+    console.log(`[generate-script] creditCost=${creditCost} (isRegenerate=${isRegenerate}, isSamePlatformRegen=${isSamePlatformRegen})`);
 
     /* ENTITLEMENT CHECK */
     const { allowed, error: entitlementError, code, creditsRemaining } = await checkEntitlement(user.id, creditCost);
@@ -478,21 +484,21 @@ ${gapsText}
 Follow all platform output rules, gap resolution tiers, tone definitions, and absolute constraints defined in your system prompt. Especially note that the output must not exceed the calculated output ceiling of ${finalCeilingStr}. There is no minimum word count; never pad or expand the output.`;
 
     const resolvedCriticalGaps = req.body.resolvedCriticalGaps || {};
-    let systemPrompt = ENGINE2_SYSTEM_PROMPT;
+    let dynamicSystemPrompt = "";
     if (Object.keys(resolvedCriticalGaps).length > 0) {
       const factsText = Object.entries(resolvedCriticalGaps)
         .map(([title, fact]) => `- **${title}**: ${fact}`)
         .join("\n");
 
-      systemPrompt += `\n\nUSER-PROVIDED FACTS FOR CRITICAL GAPS:\n${factsText}\n\nVERBATIM DATA & NUMERICAL INTEGRITY RULE:\nThe user has provided specific facts to resolve the critical gaps above. Every number, percentage, dollar amount, count, date, or figure inside the USER-PROVIDED FACTS block must be reproduced character-for-character as given. You must NOT round, rephrase, soften into descriptive language (e.g., "nearly half" instead of "47%"), or reword any number or figure in any way — even if it disrupts the sentence flow. If a fact does not fit naturally into a sentence, restructure the sentence around the fact, not the other way around.`;
+      dynamicSystemPrompt += `\n\nUSER-PROVIDED FACTS FOR CRITICAL GAPS:\n${factsText}\n\nVERBATIM DATA & NUMERICAL INTEGRITY RULE:\nThe user has provided specific facts to resolve the critical gaps above. Every number, percentage, dollar amount, count, date, or figure inside the USER-PROVIDED FACTS block must be reproduced character-for-character as given. You must NOT round, rephrase, soften into descriptive language (e.g., "nearly half" instead of "47%"), or reword any number or figure in any way — even if it disrupts the sentence flow. If a fact does not fit naturally into a sentence, restructure the sentence around the fact, not the other way around.`;
     }
 
     /* VISUAL CUES — activated only for YouTube target platform */
     if (targetPlatform === "youtube") {
-      systemPrompt += `\n\nVISUAL CUES ACTIVATED (YouTube target platform detected):\nYou MUST inject a [Visual Cue: ...] line at the start of every new section or significant topic shift, placed on its own line immediately before the spoken copy for that section begins. Each cue must be one sentence describing ideal stock footage or a simple animation (e.g., [Visual Cue: Close-up of hands typing rapidly on a keyboard with lines of code reflecting on glasses]). Do NOT place cues mid-paragraph. Do NOT repeat a cue within the same section. One cue per section, every section.`;
+      dynamicSystemPrompt += `\n\nVISUAL CUES ACTIVATED (YouTube target platform detected):\nYou MUST inject a [Visual Cue: ...] line at the start of every new section or significant topic shift, placed on its own line immediately before the spoken copy for that section begins. Each cue must be one sentence describing ideal stock footage or a simple animation (e.g., [Visual Cue: Close-up of hands typing rapidly on a keyboard with lines of code reflecting on glasses]). Do NOT place cues mid-paragraph. Do NOT repeat a cue within the same section. One cue per section, every section.`;
     } else {
       // Explicit suppression — prevents any bleed-through to non-video formats
-      systemPrompt += `\n\nVISUAL CUES SUPPRESSED: The target platform is not YouTube video. Do NOT inject any [Visual Cue: ...] lines anywhere in the output. The output must be strictly text-based with no production notes, no bracket annotations, and no editor directions of any kind.`;
+      dynamicSystemPrompt += `\n\nVISUAL CUES SUPPRESSED: The target platform is not YouTube video. Do NOT inject any [Visual Cue: ...] lines anywhere in the output. The output must be strictly text-based with no production notes, no bracket annotations, and no editor directions of any kind.`;
     }
 
     // Apply Pro Settings overrides
@@ -509,7 +515,7 @@ Follow all platform output rules, gap resolution tiers, tone definitions, and ab
         } else {
           toneInstruction = `Tone Customization: Maintain a balance between creative storytelling and logical, structured analysis (Target setting: ${proTone}% on a Creative-to-Analytical slider).`;
         }
-        systemPrompt += `\n\n[PRO SETTINGS TONE OVERRIDE]\n${toneInstruction}`;
+        dynamicSystemPrompt += `\n\n[PRO SETTINGS TONE OVERRIDE]\n${toneInstruction}`;
       }
 
       if (proDepth !== null && !isNaN(proDepth)) {
@@ -521,8 +527,18 @@ Follow all platform output rules, gap resolution tiers, tone definitions, and ab
         } else {
           depthInstruction = `Depth Customization: Keep a balanced depth, being clear and informative without being overly wordy or overly terse (Target setting: ${proDepth}% on a Concise-to-Exhaustive slider).`;
         }
-        systemPrompt += `\n\n[PRO SETTINGS DETAIL DEPTH OVERRIDE]\n${depthInstruction}`;
+        dynamicSystemPrompt += `\n\n[PRO SETTINGS DETAIL DEPTH OVERRIDE]\n${depthInstruction}`;
       }
+    }
+
+    // Keep static ENGINE2_SYSTEM_PROMPT before the cache breakpoint so dynamic
+    // sections (facts, visual cues, pro overrides) don't bust the prompt cache.
+    const systemBlocks = [
+      { type: "text", text: ENGINE2_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
+    ];
+    const trimmedDynamicPrompt = dynamicSystemPrompt.trim();
+    if (trimmedDynamicPrompt) {
+      systemBlocks.push({ type: "text", text: trimmedDynamicPrompt });
     }
 
     /* ENGINE 2 — SINGLE-PASS GENERATION */
@@ -530,9 +546,15 @@ Follow all platform output rules, gap resolution tiers, tone definitions, and ab
       model: "claude-sonnet-4-6",
       max_tokens: 8192,
       temperature: 0.2,
-      system: [{ type: "text", text: systemPrompt, cache_control: { type: "ephemeral" } }],
+      system: systemBlocks,
       messages: [{ role: "user", content: userMessage }],
     });
+
+    if (scriptResp.usage) {
+      console.log(
+        `[generate-script] Claude usage (user=${user.id}, analysis=${aId}, model=claude-sonnet-4-6): input=${scriptResp.usage.input_tokens}, output=${scriptResp.usage.output_tokens}, cache_creation=${scriptResp.usage.cache_creation_input_tokens || 0}, cache_read=${scriptResp.usage.cache_read_input_tokens || 0}`
+      );
+    }
 
     const renderedScript = scriptResp.content[0].text.trim();
 
@@ -554,11 +576,27 @@ Follow all platform output rules, gap resolution tiers, tone definitions, and ab
     }
 
     /* SAVE RESULT */
+    const pickNonEmpty = (...lists) =>
+      lists.find((arr) => Array.isArray(arr) && arr.length > 0) || [];
+
+    const finalTitles = pickNonEmpty(
+      req.body.titles,
+      analysis.titles,
+      analysis.metadata?.strategic_titles,
+      analysis.metadata?.titles
+    );
+    const finalKeywords = pickNonEmpty(
+      req.body.keywords,
+      analysis.keywords,
+      analysis.metadata?.indexed_keywords,
+      analysis.metadata?.keywords
+    );
+
     const finalPayload = {
       summary: req.body.summary || analysis.summary || "",
       gaps,
-      titles: req.body.titles || analysis.titles || [],
-      keywords: req.body.keywords || analysis.keywords || [],
+      titles: finalTitles,
+      keywords: finalKeywords,
       suggested_script: renderedScript,
     };
 

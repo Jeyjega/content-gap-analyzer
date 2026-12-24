@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import Anthropic from "@anthropic-ai/sdk";
+import { MAX_INPUT_WORDS, MAX_INPUT_CHARS } from "../../lib/entitlements";
 
 export const config = {
   maxDuration: 60,
@@ -149,6 +150,13 @@ export default async function handler(req, res) {
     const transcript = analysis?.transcript || "";
     if (transcript.length < 200) return res.status(400).json({ error: "Transcript too short" });
 
+    const wordCount = transcript.trim().split(/\s+/).filter(Boolean).length;
+    if (wordCount > MAX_INPUT_WORDS || transcript.length > MAX_INPUT_CHARS) {
+      return res.status(400).json({
+        error: `Input exceeds maximum limit (${MAX_INPUT_WORDS} words / ${MAX_INPUT_CHARS} characters).`,
+      });
+    }
+
     const rawPlatform = req.body.targetPlatform || analysis?.metadata?.content_target || "youtube";
     const targetPlatform = (typeof rawPlatform === "string" ? rawPlatform : "youtube").trim() || "youtube";
 
@@ -225,9 +233,9 @@ Rules:
 - Do not output any summary or closing statement after the last gap
 - Minimum gaps to identify: 5
 - Maximum gaps to identify: 12
-- If fewer than 5 genuine gaps exist, note that the content is strong and identify what minor improvements remain
+- If fewer than 5 genuine gaps exist, note that the content is strong and identify what minor improvements remain`;
 
-For the ${targetPlatform} platform, you must also: ${platformInstructions}
+    const dynamicGapInstructions = `For the ${targetPlatform} platform, you must also: ${platformInstructions}
 After listing all the identified content gaps, you MUST append these two sections exactly using this syntax at the very end of your response:
 [STRATEGIC TITLES]
 - {Platform specific title 1}
@@ -246,9 +254,18 @@ ${transcript.slice(0, 6000)}`;
       model: "claude-haiku-4-5-20251001",
       max_tokens: 4000,
       temperature: 0.2,
-      system: [{ type: "text", text: gapSystemPrompt, cache_control: { type: "ephemeral" } }],
+      system: [
+        { type: "text", text: gapSystemPrompt, cache_control: { type: "ephemeral" } },
+        { type: "text", text: dynamicGapInstructions },
+      ],
       messages: [{ role: "user", content: gapUserMessage }]
     });
+
+    if (gapResp.usage) {
+      console.log(
+        `[analyze-gaps] Claude usage (user=${user.id}, analysis=${aId}, model=claude-haiku-4-5-20251001): input=${gapResp.usage.input_tokens}, output=${gapResp.usage.output_tokens}, cache_creation=${gapResp.usage.cache_creation_input_tokens || 0}, cache_read=${gapResp.usage.cache_read_input_tokens || 0}`
+      );
+    }
 
     const rawGapText = gapResp.content[0].text;
 

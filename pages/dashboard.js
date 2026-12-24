@@ -14,6 +14,13 @@ import { supabase } from "../lib/supabaseClient";
 import FeedbackBox from "../components/FeedbackBox"; // Import FeedbackBox
 import { chunkText as chunkTextFromLib } from "../lib/chunkText";
 import { getEntitlementUX, ERROR_CODES } from "../lib/errorMapping"; // NEW
+import {
+  PLAN_LIMITS,
+  MIN_SCRIPT_CREDITS,
+  normalizePlan,
+  getPlanCredits,
+  calculateCreditCost,
+} from "../lib/planConfig";
 
 // Fallback chunkText implementation
 const chunkText =
@@ -198,11 +205,7 @@ export default function Dashboard() {
 
   const calcCreditCost = (wordCount, inputType) => {
     if (!wordCount || wordCount <= 0) return 0;
-    let raw;
-    if (inputType === "blog") raw = (wordCount / 1000) * 1.2;
-    else if (inputType === "youtube") raw = (wordCount / 1000) * 1.5;
-    else raw = wordCount / 1000;
-    return Math.ceil(raw / 0.5) * 0.5;
+    return Math.max(calculateCreditCost(wordCount, inputType), MIN_SCRIPT_CREDITS);
   };
 
   // Fetch usage and plan with instant post-checkout sync
@@ -231,16 +234,14 @@ export default function Dashboard() {
 
     async function fetchEntitlements() {
       try {
-        if (isSuccessSession) {
+        if (isSuccessSession && session?.access_token) {
           try {
             await fetch('/api/auth/sync-subscription', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                user_id: user.id,
-                email: user.email,
-                tier: router.query?.tier || 'pro'
-              })
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${session.access_token}`,
+              },
             });
           } catch (err) {
             console.error("Instant subscription sync error:", err);
@@ -257,18 +258,8 @@ export default function Dashboard() {
 
         if (!active) return;
 
-        const rawPlan = sub?.plan?.toLowerCase().trim() || "free";
-        const plan =
-          rawPlan === "pro" || rawPlan === "pro_tier" || rawPlan === "pro-tier"
-            ? "pro"
-            : rawPlan === "creator" ||
-              rawPlan === "creator_tier" ||
-              rawPlan === "creator-tier" ||
-              rawPlan === "standard" ||
-              rawPlan === "standard_tier" ||
-              rawPlan === "standard-tier"
-            ? "creator"
-            : "free";
+        const normalizedPlan = normalizePlan(sub?.plan);
+        const plan = normalizedPlan.toLowerCase();
 
         // 2. Get Usage & Credits
         const { data: usageData } = await supabase
@@ -279,7 +270,7 @@ export default function Dashboard() {
 
         if (!active) return;
 
-        const planCredits = plan === "pro" ? 500 : plan === "creator" ? 30 : 3;
+        const planCredits = getPlanCredits(normalizedPlan);
         let creditsUsed = parseFloat(usageData?.analyses_used) || 0;
         const resetAt = usageData?.reset_at ? new Date(usageData.reset_at) : new Date(0);
 
@@ -359,10 +350,10 @@ export default function Dashboard() {
     fetchAnalysisMetadata();
   }, [analysisId, status]);
 
-  // Helper to fetch refinement cost (50% of base analysis cost with minimum floor of 0.5)
+  // Helper to fetch refinement cost (50% of base analysis cost with minimum floor of MIN_SCRIPT_CREDITS)
   const getRefinementCost = () => {
     const calculatedCost = baseAnalysisCost / 2;
-    const cost = Math.max(0.5, calculatedCost).toFixed(2);
+    const cost = Math.max(MIN_SCRIPT_CREDITS, calculatedCost).toFixed(2);
     return cost;
   };
 
@@ -779,8 +770,8 @@ export default function Dashboard() {
           setUpgradeModalConfig({
             headline: errorObj.code === "YOUTUBE_LIMIT" ? "Monthly YouTube Limit Reached" : "Upgrade to Unlock Feature",
             bullets: errorObj.code === "YOUTUBE_LIMIT"
-              ? ["You’ve used your 1 free YouTube analysis.", "Upgrade to Pro for 50/month.", "Unlock all advanced features."]
-              : ["This feature requires a premium plan.", "Upgrade to Pro to unlock unlimited access.", "Generate content for all platforms."],
+              ? ["You’ve used your free credit allowance.", `Upgrade to Pro for ${PLAN_LIMITS.PRO} credits/month.`, "Unlock all advanced features."]
+              : ["This feature requires a paid plan.", `Upgrade to Pro for ${PLAN_LIMITS.PRO} credits/month.`, "Generate content for all platforms."],
             primaryActionText: "Upgrade Now"
           });
           setUpgradeModalOpen(true);
@@ -821,7 +812,9 @@ export default function Dashboard() {
           bullets: [
             `This analysis requires ${cost} credits. You have ${credits.remaining.toFixed(1)} credits remaining.`,
             `Your credits reset on ${resetDate}.`,
-            userPlan === "creator" ? "Upgrade to Pro for 150 credits/month." : "Upgrade to Creator for 30 credits/month."
+            userPlan === "creator"
+              ? `Upgrade to Pro for ${PLAN_LIMITS.PRO} credits/month.`
+              : `Upgrade to Creator for ${PLAN_LIMITS.CREATOR} credits/month.`
           ],
           primaryActionText: "Upgrade Plan"
         });
@@ -1064,9 +1057,9 @@ export default function Dashboard() {
             setUpgradeModalConfig({
               headline: "Monthly Analysis Limit Reached",
               bullets: [
-                "You’ve reached your monthly analysis limit.",
-                "Upgrade to Pro for UNLIMITED analyses.",
-                "Add up to 3 team members."
+                "You’ve reached your monthly credit limit.",
+                `Upgrade to Pro for ${PLAN_LIMITS.PRO} credits/month.`,
+                "Unlock priority processing and advanced script styles."
               ]
             });
             setUpgradeModalOpen(true);
@@ -1170,7 +1163,7 @@ export default function Dashboard() {
                             setUpgradeModalConfig({
                               headline: "Upgrade to Pro",
                               bullets: [
-                                "Unlock 150 credits per month.",
+                                `Unlock ${PLAN_LIMITS.PRO} credits per month.`,
                                 "Get priority processing and advanced script styles.",
                                 "Full access to intelligence engine features."
                               ],
@@ -1397,11 +1390,11 @@ export default function Dashboard() {
                         return (
 
                           <div key={platform.id} className="w-full h-full relative border-[0.5px] border-white/5">
-                            <Tooltip content={isLocked ? "Available on Standard & Pro" : ""}>
+                            <Tooltip content={isLocked ? "Available on Creator & Pro" : ""}>
                               <button
                                 onClick={() => {
                                   if (isLocked) {
-                                    setEntitlementError({ inlineMessage: "Available on Standard & Pro plans." });
+                                    setEntitlementError({ inlineMessage: "Available on Creator & Pro plans." });
                                     setShowUpgradeBanner(true);
                                     return;
                                   };
@@ -1490,7 +1483,7 @@ export default function Dashboard() {
                       </div>
                     )}
 
-                    {((userPlan === "free" && usage.analyses >= 3) || (userPlan === "creator" && usage.analyses >= 20)) && (
+                    {((userPlan === "free" && usage.analyses >= PLAN_LIMITS.FREE) || (userPlan === "creator" && usage.analyses >= PLAN_LIMITS.CREATOR)) && (
                       <div className="mt-3 text-center lg:text-right">
                          <span className="font-mono text-[10px] text-amber-500 tracking-widest uppercase">
                           LIMIT REACHED. <Link href="/pricing" className="underline hover:text-[#10B981] transition-colors ml-1">UPGRADE</Link>

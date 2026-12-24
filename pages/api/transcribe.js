@@ -1,4 +1,5 @@
 import fetch from "node-fetch";
+import { createClient } from "@supabase/supabase-js";
 import { ApifyClient } from "apify-client";
 import { YoutubeTranscript } from "youtube-transcript";
 
@@ -89,6 +90,19 @@ async function getYouTubeMetadata(videoId) {
 export default async function handler(req, res) {
   if (req.method === "OPTIONS") return res.status(200).end();
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
+
+  /* AUTH */
+  const authHeader = req.headers.authorization;
+  if (!authHeader) return res.status(401).json({ error: "Missing Authorization" });
+
+  const supabase = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    { global: { headers: { Authorization: authHeader } } }
+  );
+
+  const { data: { user }, error: authError } = await supabase.auth.getUser();
+  if (authError || !user) return res.status(401).json({ error: "Unauthorized" });
 
   const input = normalizeInput(req.body || {});
   if (!input || (!input.url && !input.videoId)) {

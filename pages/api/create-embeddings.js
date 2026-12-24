@@ -1,6 +1,7 @@
 // pages/api/create-embeddings.js
 import { createClient } from "@supabase/supabase-js";
 import { openai } from "../../lib/openaiServer";
+import { MAX_INPUT_CHARS } from "../../lib/entitlements";
 
 /**
  * Utility: split into batches
@@ -33,6 +34,13 @@ export default async function handler(req, res) {
 
     if (!analysisId) return res.status(400).json({ error: "Missing analysisId" });
     if (!chunks || chunks.length === 0) return res.status(400).json({ error: "Missing chunks (empty array)" });
+
+    const totalChars = chunks.reduce((sum, c) => sum + String((c && c.text) || "").length, 0);
+    if (totalChars > MAX_INPUT_CHARS) {
+      return res.status(400).json({
+        error: `Chunks exceed maximum limit (${MAX_INPUT_CHARS} characters).`,
+      });
+    }
 
     // Verify ownership of the analysis BEFORE inserting chunks
     // The authenticated client will only find the analysis if RLS permits

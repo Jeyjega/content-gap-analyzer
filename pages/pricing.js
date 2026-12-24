@@ -5,6 +5,7 @@ import Layout from '@/components/Layout';
 import { useAuth } from '@/components/AuthProvider';
 import LoginButton from '@/components/LoginButton';
 import EmailAuthForm from '@/components/EmailAuthForm';
+import { PLAN_LIMITS } from '@/lib/planConfig';
 
 export default function Pricing() {
     const { user, loading: authLoading } = useAuth();
@@ -63,11 +64,11 @@ export default function Pricing() {
         },
         {
             question: "How do credits work?",
-            answer: "Credits are refreshed every month based on your active plan tier. Each content gap analysis or full script generation uses 1 credit, while lightweight script refinements use 0.5 credits. Unused credits reset automatically at the beginning of each billing cycle."
+            answer: `Credits refresh every month based on your active plan (${PLAN_LIMITS.FREE} Free, ${PLAN_LIMITS.CREATOR} Creator, ${PLAN_LIMITS.PRO} Pro). Script generation starts at 1.0 credit and scales with input length and source type. Same-platform refinements receive a 50% discount (minimum 1.0 credit); cross-platform switches charge full script cost.`
         },
         {
-            question: "What are free refinements?",
-            answer: "Refinements allow you to fine-tune generated content—such as adjusting tone, expanding specific hooks, or restructuring formats—for a minimal 0.5 credit cost rather than spending a full credit."
+            question: "What are refinements?",
+            answer: "Refinements let you fine-tune a generated script for the same platform—adjusting tone or sharpening hooks—at 50% of the base script cost (minimum 1.0 credit)."
         }
     ];
 
@@ -143,7 +144,7 @@ export default function Pricing() {
                                         <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
                                         </svg>
-                                        <span>3 Credits / month</span>
+                                        <span>{PLAN_LIMITS.FREE} Credits / month</span>
                                     </div>
                                 </div>
 
@@ -177,13 +178,13 @@ export default function Pricing() {
                             </Link>
                         </div>
 
-                        {/* TIER 2: Standard Tier (Creator) */}
+                        {/* TIER 2: Creator Tier */}
                         <div className="bg-[#0D1117] border border-white/10 rounded-none p-8 flex flex-col justify-between relative transition-all duration-300 hover:border-[#10B981]/40 group">
                             <div>
                                 <div className="flex items-center justify-between mb-4">
                                     <h3 className="text-xl font-bold text-white tracking-wide font-display">Creator</h3>
                                     <span className="font-mono text-[10px] uppercase tracking-widest text-emerald-400 bg-[#10B981]/10 border border-[#10B981]/30 px-2.5 py-1">
-                                        STANDARD
+                                        CREATOR
                                     </span>
                                 </div>
                                 <p className="text-xs text-slate-400 mb-6 font-mono">For growing creators & multi-format publishing.</p>
@@ -197,7 +198,7 @@ export default function Pricing() {
                                         <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
                                         </svg>
-                                        <span>150 Credits / month</span>
+                                        <span>{PLAN_LIMITS.CREATOR} Credits / month</span>
                                     </div>
                                 </div>
 
@@ -218,34 +219,34 @@ export default function Pricing() {
                                         <svg className="w-4 h-4 text-[#10B981] flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                                         </svg>
-                                        <span>Standard script styles</span>
+                                        <span>Creator script styles</span>
                                     </li>
                                     <li className="flex items-start gap-3">
                                         <svg className="w-4 h-4 text-[#10B981] flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                                         </svg>
-                                        <span>Free script refinements (0.5 credit cost)</span>
+                                        <span>50% off same-platform refinements (min 1.0 credit)</span>
                                     </li>
                                 </ul>
                             </div>
 
                             <button
-                                onClick={() => handleUpgrade('standard')}
-                                disabled={loadingTier === 'standard'}
+                                onClick={() => handleUpgrade('creator')}
+                                disabled={loadingTier === 'creator'}
                                 className="w-full py-3.5 px-4 bg-transparent text-white font-mono text-xs font-bold tracking-widest uppercase border border-white/20 hover:border-[#10B981] hover:text-[#10B981] hover:bg-[#10B981]/10 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
                             >
-                                {loadingTier === 'standard' ? (
+                                {loadingTier === 'creator' ? (
                                     <>
                                         <div className="w-4 h-4 border-2 border-white/30 border-t-[#10B981] rounded-none animate-spin" />
                                         <span>Launching Checkout...</span>
                                     </>
                                 ) : (
-                                    "Upgrade to Standard"
+                                    "Upgrade to Creator"
                                 )}
                             </button>
                         </div>
 
-                        {/* TIER 3: Pro Tier (Pro Creator - HIGHLIGHTED) */}
+                        {/* TIER 3: Pro Tier (HIGHLIGHTED) */}
                         <div className="bg-gradient-to-b from-[#10B981]/15 via-[#0D1117] to-[#0D1117] border-2 border-[#10B981] rounded-none p-8 flex flex-col justify-between relative shadow-[0_0_35px_rgba(16,185,129,0.15)] group transform md:-translate-y-2 transition-all duration-300">
                             
                             {/* Most Popular Highlight Badge */}
@@ -255,9 +256,9 @@ export default function Pricing() {
 
                             <div>
                                 <div className="flex items-center justify-between mb-4 mt-2">
-                                    <h3 className="text-xl font-bold text-white tracking-wide font-display">Pro Creator</h3>
+                                    <h3 className="text-xl font-bold text-white tracking-wide font-display">Pro</h3>
                                     <span className="font-mono text-[10px] uppercase tracking-widest text-[#080809] bg-[#10B981] font-bold px-2.5 py-1">
-                                        PRO TIER
+                                        PRO
                                     </span>
                                 </div>
                                 <p className="text-xs text-slate-300 mb-6 font-mono">For serious content operations and maximum speed.</p>
@@ -271,7 +272,7 @@ export default function Pricing() {
                                         <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
                                         </svg>
-                                        <span>500+ Credits / month</span>
+                                        <span>{PLAN_LIMITS.PRO} Credits / month</span>
                                     </div>
                                 </div>
 
@@ -298,7 +299,7 @@ export default function Pricing() {
                                         <svg className="w-4 h-4 text-[#10B981] flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                                         </svg>
-                                        <span>0.5 credit cost refinements</span>
+                                        <span>50% off same-platform refinements (min 1.0 credit)</span>
                                     </li>
                                 </ul>
                             </div>

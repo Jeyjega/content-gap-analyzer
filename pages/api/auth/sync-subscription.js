@@ -1,4 +1,6 @@
+import { createClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/lib/supabaseServer";
+import { PLAN_LIMITS, normalizePlan } from "@/lib/entitlements";
 
 export default async function handler(req, res) {
   if (req.method !== "POST" && req.method !== "GET") {
@@ -6,130 +8,78 @@ export default async function handler(req, res) {
   }
 
   try {
-    const userId = req.body?.user_id || req.body?.userId || req.query?.user_id || req.query?.userId;
-    const email = (req.body?.email || req.query?.email || "").toLowerCase().trim();
-    const tierParam = (req.body?.tier || req.query?.tier || "").toLowerCase().trim();
-
-    if (!userId && !email) {
-      return res.status(400).json({ error: "Missing user_id or email parameter" });
+    // 1. Require authenticated Supabase session (never trust arbitrary user_id/email/tier)
+    const authHeader = req.headers.authorization;
+    if (!authHeader) {
+      return res.status(401).json({ error: "Missing Authorization header" });
     }
 
-    let targetEmail = email;
-    let targetUserId = userId;
+    const supabase = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+      { global: { headers: { Authorization: authHeader } } }
+    );
 
-    // Lookup user in Auth if only user_id or email was provided
-    if (!targetEmail && targetUserId) {
-      const { data: userObj } = await supabaseAdmin.auth.admin.getUserById(targetUserId);
-      if (userObj?.user?.email) {
-        targetEmail = userObj.user.email.toLowerCase().trim();
-      }
-    } else if (!targetUserId && targetEmail) {
-      const { data: usersList } = await supabaseAdmin.auth.admin.listUsers();
-      const foundUser = usersList?.users?.find(u => u.email?.toLowerCase() === targetEmail);
-      if (foundUser) {
-        targetUserId = foundUser.id;
-      }
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return res.status(401).json({ error: "Unauthorized" });
     }
 
-    console.log(`[Instant Sync] Syncing subscription for user: ${targetUserId} (${targetEmail})`);
+    const targetUserId = user.id;
+    const targetEmail = (user.email || "").toLowerCase().trim();
 
-    // 1. Check if an existing subscription row matches by user_id OR customer_email
-    let { data: existingSub } = await supabaseAdmin
-      .from("subscriptions")
-      .select("*")
-      .or(`user_id.eq.${targetUserId},customer_email.eq.${targetEmail}`)
-      .maybeSingle();
+    console.log(`[Instant Sync] Syncing verified subscription for user: ${targetUserId}`);
 
-    const rawExistingPlan = existingSub?.plan ? existingSub.plan.toLowerCase().trim() : null;
-    let plan =
-      rawExistingPlan === "pro" || rawExistingPlan === "pro_tier" || rawExistingPlan === "pro-tier"
-        ? "pro"
-        : rawExistingPlan === "creator" ||
-          rawExistingPlan === "creator_tier" ||
-          rawExistingPlan === "creator-tier" ||
-          rawExistingPlan === "standard" ||
-          rawExistingPlan === "standard_tier" ||
-          rawExistingPlan === "standard-tier"
-        ? "creator"
-        : null;
-
-    // If tier parameter was explicitly provided (e.g. from checkout redirect) or no sub found yet
-    if (tierParam || !existingSub) {
-      if (tierParam.includes("pro")) plan = "pro";
-      else if (tierParam.includes("creator") || tierParam.includes("standard")) plan = "creator";
-      else if (!plan) plan = "pro"; // Default checkout fallback for success session
-    }
-
-    const formattedPlan = plan === "pro" ? "Pro" : "Creator";
-    const creditBalance = plan === "pro" ? 500 : 30;
-
-    // 2. Link & Upsert subscription row with subscription_id, product_id, user_id, and customer_email
-    const subscriptionData = {
-      subscription_id: existingSub?.subscription_id || `sub_${targetUserId || Date.now()}`,
-      product_id: existingSub?.product_id || (plan === "pro" ? "pdt_0NW7p1uWSg1OrN1USkgxw" : "pdt_0NW7piAJRxvae3C8U4Phr"),
-      customer_email: targetEmail || `user_${targetUserId}@app.com`,
-      plan: formattedPlan,
-      status: "active",
-      updated_at: new Date().toISOString(),
-    };
-
-    if (targetUserId) {
-      subscriptionData.user_id = targetUserId;
-    }
-
-    const { error: subErr } = await supabaseAdmin
-      .from("subscriptions")
-      .upsert(subscriptionData);
-
-    if (subErr) {
-      console.warn("[Instant Sync] Subscriptions upsert notice:", subErr.message);
-    }
-
-    // 3. Upsert public.users table if it exists
+    // 2. Look up existing subscription row matching authenticated user_id or verified email
+    let query = supabaseAdmin.from("subscriptions").select("*");
     if (targetEmail) {
-      try {
-        await supabaseAdmin
-          .from("users")
-          .upsert(
-            {
-              email: targetEmail,
-              tier: plan,
-              credit_balance: creditBalance,
-              updated_at: new Date().toISOString(),
-            },
-            { onConflict: "email" }
-          );
-      } catch (uErr) {
-        console.warn("[Instant Sync] Users table notice:", uErr.message);
+      query = query.or(`user_id.eq.${targetUserId},customer_email.eq.${targetEmail}`);
+    } else {
+      query = query.eq("user_id", targetUserId);
+    }
+    const { data: existingSub, error: lookupError } = await query.maybeSingle();
+    if (lookupError) throw lookupError;
+
+    // Do NOT grant active subscriptions or reset credits without verified webhook/Dodo state.
+    if (!existingSub) {
+      return res.status(200).json({
+        success: true,
+        synced: false,
+        user_id: targetUserId,
+        email: targetEmail,
+        plan: "free",
+        status: "none",
+      });
+    }
+
+    // 3. If row matched by verified email and isn't linked yet, attach user_id only
+    if (!existingSub.user_id && targetUserId) {
+      const { error: linkErr } = await supabaseAdmin
+        .from("subscriptions")
+        .update({ user_id: targetUserId, updated_at: new Date().toISOString() })
+        .eq("subscription_id", existingSub.subscription_id);
+
+      if (linkErr) {
+        console.warn("[Instant Sync] Failed to link user_id:", linkErr.message);
       }
     }
 
-    // 4. Reset freemium_usage credits if targetUserId is present
-    if (targetUserId) {
-      try {
-        const expiry = new Date();
-        expiry.setDate(expiry.getDate() + 30);
-
-        await supabaseAdmin.from("freemium_usage").upsert(
-          {
-            user_id: targetUserId,
-            analyses_used: 0,
-            reset_at: expiry.toISOString(),
-          },
-          { onConflict: "user_id" }
-        );
-      } catch (fErr) {
-        console.warn("[Instant Sync] Freemium usage notice:", fErr.message);
-      }
-    }
+    const normalizedPlan = normalizePlan(existingSub.plan);
+    const plan = normalizedPlan.toLowerCase();
+    const creditLimit = PLAN_LIMITS[normalizedPlan];
 
     return res.status(200).json({
       success: true,
       synced: true,
       user_id: targetUserId,
       email: targetEmail,
-      plan: plan,
-      status: "active",
+      plan,
+      credit_limit: creditLimit,
+      status: existingSub.status || "unknown",
     });
   } catch (error) {
     console.error("[Instant Sync] Error:", error);

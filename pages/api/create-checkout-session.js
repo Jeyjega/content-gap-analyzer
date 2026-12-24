@@ -3,13 +3,13 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: "Method not allowed" });
   }
 
-  // Extract parameters from query or body
+  // Extract parameters from query or body (no default fallback to pro)
   const tier = (
     req.query.tier ||
     req.query.plan ||
     req.body?.tier ||
     req.body?.plan ||
-    "pro"
+    ""
   ).toLowerCase().trim();
 
   const userId =
@@ -26,17 +26,26 @@ export default async function handler(req, res) {
     req.query?.customer_email ||
     "";
 
-  const normalizedTier =
-    tier === "pro" || tier === "pro_creator" ? "pro" : "standard";
-
-  const PRODUCT_IDS = {
-    standard: "pdt_0NW7piAJRxvae3C8U4Phr",
-    creator: "pdt_0NW7piAJRxvae3C8U4Phr",
-    pro: "pdt_0NW7p1uWSg1OrN1USkgxw",
-    pro_creator: "pdt_0NW7p1uWSg1OrN1USkgxw",
+  const TIER_MAP = {
+    creator: "creator",
+    standard: "creator",
+    pro: "pro",
+    pro_creator: "pro",
   };
 
-  const productId = PRODUCT_IDS[tier] || PRODUCT_IDS[normalizedTier];
+  const normalizedTier = TIER_MAP[tier];
+  if (!normalizedTier) {
+    return res.status(400).json({
+      error: "Invalid or missing plan tier. Expected 'creator', 'standard', or 'pro'.",
+    });
+  }
+
+  const PRODUCT_IDS = {
+    creator: "pdt_0NW7piAJRxvae3C8U4Phr",
+    pro: "pdt_0NW7p1uWSg1OrN1USkgxw",
+  };
+
+  const productId = PRODUCT_IDS[normalizedTier];
   const targetReturnUrl = `${process.env.NEXT_PUBLIC_APP_URL || 'https://gapgens.com'}/dashboard?session=success`;
 
   // 1. Session Creation Payload structure

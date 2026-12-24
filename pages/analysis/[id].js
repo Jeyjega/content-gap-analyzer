@@ -98,6 +98,33 @@ function AnalysisThumbnail({ type, videoId, videoUrl }) {
   );
 }
 
+function formatCreatedLocal(createdRaw) {
+  if (!createdRaw) return "—";
+
+  // Treat backend timestamps without an explicit timezone offset as UTC.
+  let dateStr = typeof createdRaw === "string" ? createdRaw.trim().replace(" ", "T") : createdRaw;
+  if (typeof dateStr === "string" && !/(Z|[+-]\d{2}:?\d{2})$/i.test(dateStr)) {
+    dateStr += "Z";
+  }
+
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return String(createdRaw);
+
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  const hours24 = d.getHours();
+  const hours12 = hours24 % 12 || 12;
+  const ampm = hours24 >= 12 ? "PM" : "AM";
+  const mins = String(d.getMinutes()).padStart(2, "0");
+
+  return `${year}.${month}.${day} // ${String(hours12).padStart(2, "0")}:${mins} ${ampm}`;
+}
+
+function pickNonEmpty(...lists) {
+  return lists.find((arr) => Array.isArray(arr) && arr.length > 0) || [];
+}
+
 export default function AnalysisView() {
   const router = useRouter();
   const { id } = router.query;
@@ -228,11 +255,13 @@ export default function AnalysisView() {
 
   if (loading) {
     return (
-      <Layout bgClass="bg-[#030014]" headerVariant="dark">
-        <div className="min-h-[60vh] flex items-center justify-center">
+      <Layout bgClass="bg-[#080809]" headerVariant="dark">
+        <div className="min-h-[60vh] flex items-center justify-center px-4">
           <div className="flex flex-col items-center gap-4">
-            <div className="w-10 h-10 border-4 border-indigo-500/30 border-t-indigo-500 rounded-full animate-spin"></div>
-            <div className="text-slate-400 font-medium">Loading analysis...</div>
+            <div className="w-10 h-10 border-2 border-white/15 border-t-[#10B981] rounded-none animate-spin" />
+            <div className="font-mono text-xs uppercase tracking-widest text-slate-400">
+              Loading analysis...
+            </div>
           </div>
         </div>
       </Layout>
@@ -241,18 +270,18 @@ export default function AnalysisView() {
 
   if (!analysis) {
     return (
-      <Layout bgClass="bg-[#030014]" headerVariant="dark">
-        <div className="max-w-2xl mx-auto py-12 px-4">
-          <Card className="p-8 border-red-500/20 bg-red-900/10 text-center backdrop-blur-md">
-            <div className="w-16 h-16 bg-red-500/10 rounded-full flex items-center justify-center text-red-500 mx-auto mb-4 border border-red-500/20">
-              <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <Layout bgClass="bg-[#080809]" headerVariant="dark">
+        <div className="max-w-2xl mx-auto py-16 px-4">
+          <Card className="p-8 border border-red-500/30 bg-[#0D1117] rounded-none text-center">
+            <div className="w-12 h-12 bg-red-500/10 rounded-none flex items-center justify-center text-red-400 mx-auto mb-5 border border-red-500/40">
+              <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               </svg>
             </div>
-            <h3 className="text-xl font-bold text-white mb-2">Analysis Not Found</h3>
-            <p className="text-slate-400 mb-6">The requested analysis could not be found or has been deleted.</p>
+            <h3 className="font-display text-xl font-bold uppercase tracking-tight text-white mb-2">Analysis Not Found</h3>
+            <p className="text-sm text-slate-400 mb-6">The requested analysis could not be found or has been deleted.</p>
             <Link href="/history">
-              <Button variant="secondary" className="bg-white/5 hover:bg-white/10 text-white">Back to History</Button>
+              <Button variant="secondary" className="bg-transparent border border-white/20 hover:border-[#10B981] hover:text-[#10B981] text-white font-mono text-xs uppercase tracking-widest rounded-none">Back to History</Button>
             </Link>
           </Card>
         </div>
@@ -282,6 +311,24 @@ export default function AnalysisView() {
   } catch (e) {
     // legacy content or plain text, ignore
   }
+
+  const suggestedTitles = pickNonEmpty(
+    parsedAnalysis?.titles,
+    parsedAnalysis?.strategic_titles,
+    analysis.titles,
+    analysis.metadata?.strategic_titles,
+    analysis.metadata?.titles
+  );
+
+  const indexedKeywords = pickNonEmpty(
+    parsedAnalysis?.keywords,
+    parsedAnalysis?.indexed_keywords,
+    analysis.keywords,
+    analysis.metadata?.indexed_keywords,
+    analysis.metadata?.keywords
+  );
+
+  const createdLocalFormatted = formatCreatedLocal(analysis.created_at);
 
   // Always show script section for all types
   const showScriptSection = true;
@@ -331,7 +378,7 @@ export default function AnalysisView() {
                     <div className="font-mono text-[10px] uppercase tracking-widest text-left md:text-right flex flex-col gap-3">
                         <div className="text-slate-500">
                             DATE CREATED<br/>
-                            <span className="text-slate-300">{new Date(analysis.created_at).toISOString().replace('T', ' // ').substring(0,19).replace(/-/g, '.')} UTC</span>
+                            <span className="text-slate-300">{createdLocalFormatted}</span>
                         </div>
                         <div className="text-slate-500">
                             SOURCE TYPE<br/>
@@ -558,14 +605,14 @@ export default function AnalysisView() {
                    </div>
 
                    {/* Suggested Titles */}
-                   {parsedAnalysis?.titles && (
+                   {suggestedTitles.length > 0 && (
                        <div className="border-b border-white/5 pb-8 mb-8">
                            <h3 className="font-mono text-[10px] text-[#10B981] font-bold uppercase tracking-[0.2em] mb-4">
                               SUGGESTED TITLES
                            </h3>
                            <div className="space-y-2">
-                               {parsedAnalysis.titles.map((t, i) => (
-                                   <div key={i} className="bg-white/5 border border-white/5 p-3 text-slate-300 font-sans text-xs leading-snug hover:border-[#10B981]/50 transition-colors cursor-pointer" onClick={() => navigator.clipboard.writeText(t)}>
+                               {suggestedTitles.map((t, i) => (
+                                   <div key={i} className="bg-white/5 border border-white/5 p-3 text-slate-300 font-sans text-xs leading-snug hover:border-[#10B981]/50 transition-colors cursor-pointer" onClick={() => navigator.clipboard.writeText(t)} title="Click to copy">
                                       {t}
                                    </div>
                                ))}
@@ -647,7 +694,7 @@ export default function AnalysisView() {
       <div className="hidden print:block bg-white text-black p-8 font-serif max-w-4xl mx-auto">
         <div className="mb-8 border-b border-gray-200 pb-6">
           <h1 className="text-3xl font-bold mb-2 text-black">{analysis.title || "Untitled Analysis"}</h1>
-          <p className="text-sm text-gray-500">Source: {analysis.video_url || "Uploaded Content"} | {new Date(analysis.created_at).toLocaleDateString()}</p>
+          <p className="text-sm text-gray-500">Source: {analysis.video_url || "Uploaded Content"} | {createdLocalFormatted}</p>
         </div>
 
         {parsedAnalysis?.summary && (
@@ -680,22 +727,22 @@ export default function AnalysisView() {
           </div>
         )}
 
-        {(parsedAnalysis?.titles || parsedAnalysis?.keywords) && (
+        {(suggestedTitles.length > 0 || indexedKeywords.length > 0) && (
           <div className="mt-8 pt-8 border-t border-gray-200 break-inside-avoid">
             <div className="grid grid-cols-2 gap-8">
-              {parsedAnalysis?.titles && (
+              {suggestedTitles.length > 0 && (
                 <div>
                   <h3 className="font-bold mb-2 uppercase text-sm tracking-wider text-gray-500">Suggested Titles</h3>
                   <ul className="list-disc pl-4 space-y-1 text-sm text-gray-700">
-                    {parsedAnalysis.titles.map((t, i) => <li key={i}>{t}</li>)}
+                    {suggestedTitles.map((t, i) => <li key={i}>{t}</li>)}
                   </ul>
                 </div>
               )}
-              {parsedAnalysis?.keywords && (
+              {indexedKeywords.length > 0 && (
                 <div>
                   <h3 className="font-bold mb-2 uppercase text-sm tracking-wider text-gray-500">Keywords</h3>
                   <div className="flex flex-wrap gap-2 text-sm text-gray-700">
-                    {parsedAnalysis.keywords.join(", ")}
+                    {indexedKeywords.join(", ")}
                   </div>
                 </div>
               )}
